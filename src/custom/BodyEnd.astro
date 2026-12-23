@@ -1,5 +1,270 @@
----
-// Rendered right before </body> on every page. Add your own scripts
-// or widgets here. This file is yours: AstroPaper never changes it
-// after release.
----
+<div
+  id="site-mascot-widget"
+  transition:persist="site-mascot"
+  class="group fixed right-4 bottom-4 z-50 flex flex-col items-end select-none"
+>
+  <button
+    id="mascot-restore-btn"
+    type="button"
+    aria-label="唤醒看板娘"
+    class="border-border bg-background/90 text-foreground hover:bg-muted hidden cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs shadow-sm backdrop-blur-sm transition"
+  >
+    <span class="bg-foreground inline-block h-1.5 w-1.5 rounded-full"></span>
+    <span>看板娘</span>
+  </button>
+
+  <div id="mascot-stage" class="relative flex flex-col items-end">
+    <div
+      id="mascot-bubble"
+      class="border-border bg-background/95 text-foreground pointer-events-none mb-2 max-w-[190px] rounded-xl border px-3 py-2 text-xs leading-relaxed shadow-sm backdrop-blur-sm transition-opacity duration-300"
+    >
+      <span id="mascot-text">欢迎来到这个安静的角落。</span>
+    </div>
+
+    <div class="relative">
+      <button
+        id="mascot-close-btn"
+        type="button"
+        aria-label="收起看板娘"
+        title="收起"
+        class="border-border bg-background/90 text-muted-foreground hover:text-foreground absolute -top-1 -right-1 z-10 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border text-xs leading-none opacity-80 transition sm:opacity-0 sm:group-hover:opacity-100"
+      >
+        ×
+      </button>
+
+      <div
+        id="mascot-drag-handle"
+        role="button"
+        tabindex="0"
+        aria-label="拖动或点击看板娘"
+        class="cursor-grab touch-none active:cursor-grabbing"
+      >
+        <img
+          src="/images/mascot.png"
+          alt="看板娘"
+          draggable="false"
+          class="pointer-events-none h-44 w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.22)] select-none sm:h-56"
+        />
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const POS_KEY = "mascot-position-v1";
+  const HIDE_KEY = "mascot-hidden-v1";
+
+  function getTimeGreeting(): string {
+    const h = new Date().getHours();
+    if (h >= 5 && h < 9) return "早安，新的一天慢慢来。";
+    if (h >= 9 && h < 12) return "上午好，今天过得还好吗？";
+    if (h >= 12 && h < 14) return "午安，记得吃顿热乎饭。";
+    if (h >= 14 && h < 18) return "下午好，坐下来看看文字吧。";
+    if (h >= 18 && h < 23) return "晚上好，今天也辛苦啦。";
+    return "还没睡呀，欢迎来这个安静的角落。";
+  }
+
+  const extraLines = [
+    "欢迎来到洛书志的互联网一角。",
+    "记得喝口水，放松一下肩膀。",
+    "按住我就能把我拖到喜欢的地方哦。",
+    "慢慢写，认真生活。",
+    "今天也有好好记录日常吗？",
+  ];
+
+  let lineIndex = -1;
+  let bubbleTimer: number | undefined;
+
+  function clampPosition(
+    el: HTMLElement,
+    x: number,
+    y: number
+  ): { x: number; y: number } {
+    const rect = el.getBoundingClientRect();
+    const maxX = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxY = Math.max(8, window.innerHeight - rect.height - 8);
+    return {
+      x: Math.min(Math.max(8, x), maxX),
+      y: Math.min(Math.max(8, y), maxY),
+    };
+  }
+
+  function alignBubble(widget: HTMLElement, bubble: HTMLElement): void {
+    const rect = widget.getBoundingClientRect();
+    const isLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2;
+    widget.classList.toggle("items-start", isLeftHalf);
+    widget.classList.toggle("items-end", !isLeftHalf);
+    bubble.parentElement?.classList.toggle("items-start", isLeftHalf);
+    bubble.parentElement?.classList.toggle("items-end", !isLeftHalf);
+  }
+
+  function applyPosition(
+    widget: HTMLElement,
+    bubble: HTMLElement,
+    x: number,
+    y: number
+  ): { x: number; y: number } {
+    const clamped = clampPosition(widget, x, y);
+    widget.style.left = `${clamped.x}px`;
+    widget.style.top = `${clamped.y}px`;
+    widget.style.right = "auto";
+    widget.style.bottom = "auto";
+    alignBubble(widget, bubble);
+    return clamped;
+  }
+
+  function showBubble(bubble: HTMLElement, textEl: HTMLElement, msg: string) {
+    textEl.textContent = msg;
+    bubble.classList.remove("opacity-0");
+    if (bubbleTimer) window.clearTimeout(bubbleTimer);
+    bubbleTimer = window.setTimeout(() => {
+      bubble.classList.add("opacity-0");
+    }, 5500);
+  }
+
+  function initMascot(): void {
+    const widget = document.getElementById("site-mascot-widget");
+    const stage = document.getElementById("mascot-stage");
+    const restoreBtn = document.getElementById("mascot-restore-btn");
+    const closeBtn = document.getElementById("mascot-close-btn");
+    const handle = document.getElementById("mascot-drag-handle");
+    const bubble = document.getElementById("mascot-bubble");
+    const textEl = document.getElementById("mascot-text");
+
+    if (
+      !widget ||
+      !stage ||
+      !restoreBtn ||
+      !closeBtn ||
+      !handle ||
+      !bubble ||
+      !textEl
+    ) {
+      return;
+    }
+
+    if (widget.dataset.initialized === "true") {
+      return;
+    }
+    widget.dataset.initialized = "true";
+
+    const setHidden = (hidden: boolean) => {
+      stage.classList.toggle("hidden", hidden);
+      restoreBtn.classList.toggle("hidden", !hidden);
+      restoreBtn.classList.toggle("flex", hidden);
+      if (hidden) {
+        widget.style.left = "auto";
+        widget.style.top = "auto";
+        widget.style.right = "1rem";
+        widget.style.bottom = "1rem";
+        widget.classList.remove("items-start");
+        widget.classList.add("items-end");
+      }
+      localStorage.setItem(HIDE_KEY, hidden ? "1" : "0");
+    };
+
+    const isHidden = localStorage.getItem(HIDE_KEY) === "1";
+    setHidden(isHidden);
+
+    if (!isHidden) {
+      const saved = localStorage.getItem(POS_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved) as { x?: unknown; y?: unknown };
+          if (typeof parsed.x === "number" && typeof parsed.y === "number") {
+            applyPosition(widget, bubble, parsed.x, parsed.y);
+          }
+        } catch {
+          // ignore malformed storage
+        }
+      }
+      showBubble(bubble, textEl, getTimeGreeting());
+    }
+
+    closeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      setHidden(true);
+    });
+
+    restoreBtn.addEventListener("click", () => {
+      setHidden(false);
+      const saved = localStorage.getItem(POS_KEY);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved) as { x?: unknown; y?: unknown };
+          if (typeof parsed.x === "number" && typeof parsed.y === "number") {
+            applyPosition(widget, bubble, parsed.x, parsed.y);
+          }
+        } catch {
+          // ignore malformed storage
+        }
+      }
+      showBubble(bubble, textEl, getTimeGreeting());
+    });
+
+    let dragging = false;
+    let moved = false;
+    let startX = 0;
+    let startY = 0;
+    let originX = 0;
+    let originY = 0;
+
+    handle.addEventListener("pointerdown", (e: PointerEvent) => {
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      const rect = widget.getBoundingClientRect();
+      dragging = true;
+      moved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      originX = rect.left;
+      originY = rect.top;
+      handle.setPointerCapture(e.pointerId);
+    });
+
+    handle.addEventListener("pointermove", (e: PointerEvent) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (!moved && Math.hypot(dx, dy) > 6) {
+        moved = true;
+      }
+      if (moved) {
+        applyPosition(widget, bubble, originX + dx, originY + dy);
+      }
+    });
+
+    const endDrag = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragging = false;
+      if (handle.hasPointerCapture(e.pointerId)) {
+        handle.releasePointerCapture(e.pointerId);
+      }
+      if (moved) {
+        const rect = widget.getBoundingClientRect();
+        const saved = applyPosition(widget, bubble, rect.left, rect.top);
+        localStorage.setItem(POS_KEY, JSON.stringify(saved));
+      } else {
+        lineIndex = (lineIndex + 1) % (extraLines.length + 1);
+        const msg =
+          lineIndex === 0 ? getTimeGreeting() : extraLines[lineIndex - 1];
+        showBubble(bubble, textEl, msg);
+      }
+    };
+
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+
+    window.addEventListener("resize", () => {
+      if (stage.classList.contains("hidden")) return;
+      if (widget.style.left && widget.style.left !== "auto") {
+        const rect = widget.getBoundingClientRect();
+        applyPosition(widget, bubble, rect.left, rect.top);
+      }
+    });
+  }
+
+  document.addEventListener("astro:page-load", initMascot);
+  if (document.readyState !== "loading") {
+    initMascot();
+  }
+</script>
